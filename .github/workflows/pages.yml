@@ -27,6 +27,11 @@ jobs:
         run: |
           twinlens demo demo-photos
           twinlens scan demo-photos --no-cache --out site
+      - name: Add link preview tags
+        run: |
+          sed -i -e '0,/<title>/{/<title>/r .github/og.html' -e '}' site/index.html
+          grep -q 'og:image' site/index.html
+          cp docs/og.jpg site/og.jpg
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
