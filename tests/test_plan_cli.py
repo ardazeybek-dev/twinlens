@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -214,3 +216,37 @@ def test_full_disk_never_hides_a_moved_photo(tmp_path, monkeypatch, writes_befor
         assert not report.skipped
         assert json.loads(manifest.read_text(encoding="utf-8"))["moves"] == []
     assert all(p.read_bytes() == p.stem.encode() * 50 for p in photos)
+
+
+def test_a_second_name_of_a_photo_is_not_a_copy(library):
+    photo = next(library.rglob("*.jpg"))
+    before = list(discover([library]))
+    os.link(photo, library / "zz-hard-link.jpg")
+    assert len(list(discover([library]))) == len(before)
+
+
+def test_links_to_folders_are_not_entered(library):
+    before = list(discover([library]))
+    loop = library / "loop"
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(loop), str(library)], check=True)
+    else:
+        loop.symlink_to(library, target_is_directory=True)
+    try:
+        assert list(discover([library])) == before
+    finally:
+        loop.rmdir() if os.name == "nt" else loop.unlink()
+
+
+def test_the_only_original_is_never_moved(tmp_path):
+    """A plan written by an older version may list one photo under two names."""
+    photo, other_name = tmp_path / "a.jpg", tmp_path / "b.jpg"
+    photo.write_bytes(b"x" * 50)
+    os.link(photo, other_name)
+    plan = {"format": PLAN_FORMAT, "clusters": [{
+        "id": 1, "keep": [str(photo)],
+        "remove": [{"path": str(other_name), "size": 50, "sha": ""}],
+    }]}
+    report = prepare(plan, tmp_path / "q")
+    assert not report.moves
+    assert "not a copy" in report.skipped[0][1]

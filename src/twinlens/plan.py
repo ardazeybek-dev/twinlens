@@ -98,6 +98,13 @@ class ApplyReport:
         return sum(m.size for m in self.moves)
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def prepare(plan: dict, quarantine_root: Path, verify_hash: bool = True) -> ApplyReport:
     """Validate every planned removal without touching the disk."""
     report = ApplyReport()
@@ -114,6 +121,8 @@ def prepare(plan: dict, quarantine_root: Path, verify_hash: bool = True) -> Appl
                 report.skipped.append((str(src), "listed as both keep and remove"))
             elif not src.is_file():
                 report.skipped.append((str(src), "file no longer exists"))
+            elif any(_same_file(src, keeper) for keeper in alive_keepers):
+                report.skipped.append((str(src), "another name of the photo to keep, not a copy"))
             elif src.stat().st_size != item.get("size"):
                 report.skipped.append((str(src), "file changed since the scan (size)"))
             elif verify_hash and item.get("sha") and file_digest(src) != item["sha"]:

@@ -27,15 +27,45 @@ class ScanResult:
     cache_hits: int = 0
 
 
+def _is_junction(path: Path) -> bool:
+    """Whether a folder is a Windows junction. ``os.walk`` follows those, unlike symlinks."""
+    try:
+        tag = getattr(os.lstat(path), "st_reparse_tag", 0)
+    except OSError:
+        return False
+    return tag == 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
+
+
 def discover(roots: Iterable[Path], extra_skip: Iterable[Path] = ()) -> Iterator[Path]:
-    """Yield photo files under ``roots`` once each, in a stable order."""
+    """Yield photo files under ``roots`` once each, in a stable order.
+
+    A second name of the same file (a hard link, a drive mapped twice) is not a
+    copy. Reporting it as one would move the only original away.
+    """
     skip_abs = {p.resolve() for p in extra_skip}
     seen: set[Path] = set()
+    seen_ids: set[tuple[int, int]] = set()
+
+    def is_new(path: Path) -> bool:
+        if path in seen:
+            return False
+        seen.add(path)
+        try:
+            stat = path.stat()
+        except OSError:
+            return True  # the scan reports why it cannot be read
+        if stat.st_ino == 0:
+            return True  # the file system has no file numbers
+        file_id = (stat.st_dev, stat.st_ino)
+        if file_id in seen_ids:
+            return False
+        seen_ids.add(file_id)
+        return True
+
     for root in roots:
         root = root.resolve()
         if root.is_file():
-            if root.suffix.lower() in PHOTO_EXTENSIONS and root not in seen:
-                seen.add(root)
+            if root.suffix.lower() in PHOTO_EXTENSIONS and is_new(root):
                 yield root
             continue
         for dirpath, dirnames, filenames in os.walk(root):
@@ -43,14 +73,14 @@ def discover(roots: Iterable[Path], extra_skip: Iterable[Path] = ()) -> Iterator
             dirnames[:] = sorted(
                 d for d in dirnames
                 if d not in _SKIP_DIRS and not d.startswith(".") and (here / d) not in skip_abs
+                and not _is_junction(here / d)
             )
             for name in sorted(filenames):
                 path = here / name
                 if path.is_symlink():
                     # The photo it points to is not a copy: moving it would leave a dead link.
                     continue
-                if path.suffix.lower() in PHOTO_EXTENSIONS and path not in seen:
-                    seen.add(path)
+                if path.suffix.lower() in PHOTO_EXTENSIONS and is_new(path):
                     yield path
 
 
