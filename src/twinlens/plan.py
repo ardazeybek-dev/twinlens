@@ -135,7 +135,11 @@ def _free_target(target: Path) -> Path:
 
 
 def execute(report: ApplyReport, quarantine_root: Path, plan_path: Path | None = None) -> Path:
-    """Move files into quarantine; write the manifest after every move so a crash is undoable."""
+    """Move files into quarantine, each one listed in the manifest before it moves.
+
+    Written the other way round, a full disk could take a photo away and leave no
+    record of where it went.
+    """
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     session = _free_target(quarantine_root / stamp)
     manifest_path = session / "manifest.json"
@@ -148,13 +152,13 @@ def execute(report: ApplyReport, quarantine_root: Path, plan_path: Path | None =
     }
     for move in report.moves:
         target = _free_target(quarantine_path(session, move.source))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(move.source), str(target))
-        move.target = target
         manifest["moves"].append(
             {"from": str(move.source), "to": str(target), "size": move.size, "sha": move.sha}
         )
         write_json(manifest_path, manifest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(move.source), str(target))
+        move.target = target
     write_json(manifest_path, manifest)
     return manifest_path
 
@@ -172,6 +176,8 @@ def undo(manifest_path: Path, dry_run: bool = False) -> UndoReport:
     for item in manifest["moves"]:
         src, dst = Path(item["to"]), Path(item["from"])
         if not src.is_file():
+            if dst.is_file() and dst.stat().st_size == item.get("size"):
+                continue  # listed, but the run stopped before moving it
             report.skipped.append((str(dst), "quarantined copy is missing"))
             remaining.append(item)
             continue

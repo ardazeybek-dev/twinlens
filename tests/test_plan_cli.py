@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from twinlens import plan as plan_module
 from twinlens.cli import main
 from twinlens.config import Config, load_config, parse_dotenv
 from twinlens.demo import generate
@@ -180,3 +181,36 @@ def test_links_to_photos_are_not_scanned(library):
         pytest.skip("creating links needs a privilege on this machine")
     found = list(discover([library]))
     assert photo.resolve() in found and link not in found
+
+
+@pytest.mark.parametrize("writes_before_full", [0, 1, 2, 3])
+def test_full_disk_never_hides_a_moved_photo(tmp_path, monkeypatch, writes_before_full):
+    photos = []
+    for name in ("keep", "a", "b", "c"):
+        photo = tmp_path / "photos" / f"{name}.jpg"
+        photo.parent.mkdir(exist_ok=True)
+        photo.write_bytes(name.encode() * 50)
+        photos.append(photo)
+    plan = {"format": PLAN_FORMAT, "clusters": [{
+        "id": 1, "keep": [str(photos[0])],
+        "remove": [{"path": str(p), "size": p.stat().st_size} for p in photos[1:]],
+    }]}
+    writes = 0
+
+    def write_until_full(path, data):
+        nonlocal writes
+        if writes == writes_before_full:
+            raise OSError(28, "No space left on device")
+        writes += 1
+        write_json(path, data)
+
+    monkeypatch.setattr(plan_module, "write_json", write_until_full)
+    with pytest.raises(OSError):
+        execute(prepare(plan, tmp_path / "q"), tmp_path / "q")
+    monkeypatch.undo()
+
+    for manifest in (tmp_path / "q").rglob("manifest.json"):
+        report = undo(manifest)
+        assert not report.skipped
+        assert json.loads(manifest.read_text(encoding="utf-8"))["moves"] == []
+    assert all(p.read_bytes() == p.stem.encode() * 50 for p in photos)

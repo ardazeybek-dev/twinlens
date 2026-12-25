@@ -51,7 +51,7 @@ twinlens compares what the photos **look like**, not what their files contain:
 - **Interactive offline report** — one self-contained HTML file: before/after slider, keep/remove
   toggles, filters, light/dark theme and a live "space to reclaim" meter. Export your edited plan.
 - **Nothing is deleted, ever** — `apply` is a dry run by default; with `--yes` files are *moved* to a
-  quarantine folder, a manifest is written after every single move, and `undo` puts everything back.
+  quarantine folder, every move is written to a manifest before it happens, and `undo` puts everything back.
 - **Fast re-scans** — results are cached in SQLite keyed by path, size and mtime; hashing runs on every
   CPU core.
 - **HEIC ready** — iPhone photos work with the optional `heif` extra.
@@ -165,7 +165,7 @@ mistaken for a sharper one and a sharp small copy scores like a sharp large one.
    anything that changed. A group whose keepers are all missing is skipped entirely.
 4. Files are moved into `twinlens-quarantine/<timestamp>/` mirroring their original absolute path;
    name clashes get a numeric suffix, nothing is overwritten.
-5. `manifest.json` is rewritten after every move, so even an interrupted run is fully undoable.
+5. Each move is written to `manifest.json` before it happens, so even an interrupted run is fully undoable.
 6. `undo` refuses to overwrite a file that has reappeared at the original location.
 
 ## Command reference
