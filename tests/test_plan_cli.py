@@ -11,7 +11,16 @@ import pytest
 from twinlens.cli import main
 from twinlens.config import Config, load_config, parse_dotenv
 from twinlens.demo import generate
-from twinlens.plan import PLAN_FORMAT, execute, prepare, quarantine_path, undo
+from twinlens.plan import (
+    PLAN_FORMAT,
+    ApplyReport,
+    execute,
+    prepare,
+    quarantine_path,
+    undo,
+    write_json,
+)
+from twinlens.scanner import discover
 
 
 @pytest.fixture()
@@ -139,3 +148,35 @@ def test_display_path_hides_home():
 
     shown = display_path(Path.home() / "Pictures" / "2024")
     assert shown.startswith("~") and Path.home().name not in shown
+
+
+def test_full_disk_keeps_the_previous_manifest(tmp_path, monkeypatch):
+    manifest = tmp_path / "manifest.json"
+    write_json(manifest, {"moves": [1]})
+
+    def disk_full(self, text, **kwargs):
+        with open(self, "w", encoding="utf-8") as f:
+            f.write(text[:3])
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", disk_full)
+    with pytest.raises(OSError, match="No space"):
+        write_json(manifest, {"moves": [1, 2]})
+    assert json.loads(manifest.read_text(encoding="utf-8")) == {"moves": [1]}
+
+
+def test_two_applies_in_the_same_second_do_not_share_a_manifest(tmp_path):
+    first = execute(ApplyReport(), tmp_path / "q")
+    second = execute(ApplyReport(), tmp_path / "q")
+    assert first.parent != second.parent and first.is_file() and second.is_file()
+
+
+def test_links_to_photos_are_not_scanned(library):
+    photo = next(library.rglob("*.jpg"))
+    link = library / "a-link.jpg"
+    try:
+        link.symlink_to(photo)
+    except OSError:
+        pytest.skip("creating links needs a privilege on this machine")
+    found = list(discover([library]))
+    assert photo.resolve() in found and link not in found

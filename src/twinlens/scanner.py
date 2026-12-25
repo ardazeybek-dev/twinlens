@@ -46,6 +46,9 @@ def discover(roots: Iterable[Path], extra_skip: Iterable[Path] = ()) -> Iterator
             )
             for name in sorted(filenames):
                 path = here / name
+                if path.is_symlink():
+                    # The photo it points to is not a copy: moving it would leave a dead link.
+                    continue
                 if path.suffix.lower() in PHOTO_EXTENSIONS and path not in seen:
                     seen.add(path)
                     yield path

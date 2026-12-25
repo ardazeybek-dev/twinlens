@@ -10,6 +10,7 @@ the scan.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -55,8 +56,11 @@ def build_plan(clusters: list[Cluster], roots: list[Path], threshold: int) -> di
 
 
 def write_json(path: Path, data: dict) -> None:
+    """Write the whole file or leave the old one: a full disk must not empty a manifest."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    partial = path.with_name(path.name + ".tmp")
+    partial.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(partial, path)
 
 
 def read_json(path: Path, expected_format: str) -> dict:
@@ -133,7 +137,7 @@ def _free_target(target: Path) -> Path:
 def execute(report: ApplyReport, quarantine_root: Path, plan_path: Path | None = None) -> Path:
     """Move files into quarantine; write the manifest after every move so a crash is undoable."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    session = quarantine_root / stamp
+    session = _free_target(quarantine_root / stamp)
     manifest_path = session / "manifest.json"
     manifest = {
         "format": MANIFEST_FORMAT,
